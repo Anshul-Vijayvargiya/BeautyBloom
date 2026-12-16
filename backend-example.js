@@ -68,6 +68,56 @@ function validate(body) {
   return null;
 }
 
+const SERVICE_DETAILS = {
+  h1:{name:'Signature Haircut & Style',price:899},h2:{name:'Layers & Cut (for length)',price:1299},h3:{name:'Blow Dry & Styling',price:599},h4:{name:'Hair Color - Single Process',price:2499},h5:{name:'Hair Color - Roots Only Touch-up',price:1499},h6:{name:'Balayage / Highlights',price:4999},h7:{name:'Keratin Hair Smoothening',price:5999},h8:{name:'Protein Treatment (Conditioning)',price:1299},h9:{name:'Hair Spa (Deep Conditioning)',price:999},
+  s1:{name:'Classic European Facial',price:1499},s2:{name:'Hydrating Facial with Hyaluronic Acid',price:1999},s3:{name:'Gold Radiance Facial',price:2499},s4:{name:'Anti-Ageing Facial',price:2999},s5:{name:'De-Tan Treatment',price:999},s6:{name:'Body Polishing (Full Body)',price:1799},s7:{name:'Chemical Peel 30% Glycolic',price:1499},
+  n1:{name:'Classic Manicure',price:599},n2:{name:'Gel Manicure',price:999},n3:{name:'Acrylic Nails (Full Set)',price:1499},n4:{name:'Classic Pedicure',price:699},n5:{name:'Gel Pedicure',price:999},n6:{name:'Nail Art (per hand, simple)',price:499},n7:{name:'Nail Art (per hand, complex)',price:799},
+  m1:{name:'Everyday Makeup (natural look)',price:1499},m2:{name:'Party/Evening Makeup (glam)',price:2499},m3:{name:'Bridal Makeup (Trial)',price:3999},m4:{name:'Bridal Makeup (Wedding Day)',price:9999},m5:{name:'HD Airbrush Makeup',price:3499},m6:{name:'Makeup with Hair Styling',price:4999},
+  sp1:{name:'Swedish Full Body Massage (30 min)',price:899},sp2:{name:'Swedish Full Body Massage (60 min)',price:1499},sp3:{name:'Hot Stone Massage',price:1999},sp4:{name:'Aromatherapy Massage (90 min)',price:2499},sp5:{name:'Head & Shoulder Massage',price:599},sp6:{name:'Body Polishing with Oil Massage',price:1799},
+  w1:{name:'Threading - Eyebrows',price:149},w2:{name:'Threading - Upper Lip',price:99},w3:{name:'Threading - Full Face',price:299},w4:{name:'Wax - Full Legs',price:499},w5:{name:'Wax - Underarms',price:199},w6:{name:'Wax - Bikini Line',price:299},w7:{name:'Wax - Brazilian (Full)',price:599},w8:{name:'Wax - Face (upper lip, chin, cheeks)',price:299}
+};
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+}
+async function sendEmail({to,subject,html}) {
+  if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM || !to) return 'not_configured';
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method:'POST',
+      headers:{ Authorization:'Bearer '+process.env.RESEND_API_KEY, 'Content-Type':'application/json' },
+      body:JSON.stringify({ from:process.env.EMAIL_FROM, to:[to], subject, html })
+    });
+    if (!response.ok) {
+      console.error('Email provider rejected message:', response.status, await response.text());
+      return 'failed';
+    }
+    return 'sent';
+  } catch (error) {
+    console.error('Email delivery failed:', error.message);
+    return 'failed';
+  }
+}
+async function sendBookingNotifications(booking) {
+  const service = SERVICE_DETAILS[booking.serviceId] || {name:booking.serviceId,price:null};
+  const customer = booking.user;
+  const safe = {
+    name:escapeHtml(customer.name), email:escapeHtml(customer.email), phone:escapeHtml(customer.phone),
+    bookingId:escapeHtml(booking.bookingId), service:escapeHtml(service.name),
+    date:escapeHtml(booking.date), time:escapeHtml(booking.time),
+    price:service.price == null ? 'To be confirmed' : '₹'+service.price,
+    notes:escapeHtml(customer.notes || 'None')
+  };
+  const row = (label,value) => '<tr><td style="padding:9px 12px;color:#756b70">'+label+'</td><td style="padding:9px 12px;font-weight:600">'+value+'</td></tr>';
+  const emailLayout = (heading, intro) => '<div style="font-family:Arial,sans-serif;color:#302a2c;max-width:600px;margin:auto;padding:24px;background:#fbf7f2"><h2 style="color:#4a2536">'+heading+'</h2><p>'+intro+'</p><table style="width:100%;border-collapse:collapse;background:#fff;border-radius:10px">'+row('Booking reference',safe.bookingId)+row('Customer',safe.name)+row('Service',safe.service)+row('Appointment date',safe.date)+row('Appointment time',safe.time)+row('Price',safe.price)+row('Mobile',safe.phone)+row('Email',safe.email || 'Not provided')+row('Special requests',safe.notes)+'</table><p style="margin-top:22px;color:#756b70">Payment is collected at the salon. Please contact the salon if you need to change your appointment.</p></div>';
+  const customerStatus = customer.email
+    ? await sendEmail({to:customer.email,subject:'Your BeautyBloom appointment is confirmed · '+booking.bookingId,html:emailLayout('Your appointment is confirmed!','Hi '+safe.name+', your BeautyBloom appointment has been booked successfully.')})
+    : 'not_requested';
+  const adminStatus = process.env.ADMIN_NOTIFICATION_EMAIL
+    ? await sendEmail({to:process.env.ADMIN_NOTIFICATION_EMAIL,subject:'New BeautyBloom booking · '+booking.bookingId,html:emailLayout('New appointment received','A new salon appointment has been confirmed.')})
+    : 'not_configured';
+  return {customerEmail:customerStatus,adminEmail:adminStatus};
+}
+
 app.get('/api/health', (req, res) => res.json({ success:true, database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected' }));
 
 app.get('/api/availability', async (req, res) => {
@@ -131,7 +181,11 @@ app.post('/api/bookings', async (req, res) => {
       whatsappOptIn: req.body.whatsappOptIn === true,
       status:'confirmed'
     });
-    return res.status(201).json({ success:true, bookingId:booking.bookingId, message:'Booking saved successfully.' });
+    const emailDelivery = await sendBookingNotifications(booking);
+    return res.status(201).json({
+      success:true, bookingId:booking.bookingId, message:'Booking saved successfully.',
+      emailDelivery
+    });
   } catch (error) {
     if (reserved) {
       await SlotCapacity.updateOne({ date, time, bookedCount: { $gt:0 } }, { $inc:{ bookedCount:-1 } }).catch(() => {});
