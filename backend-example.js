@@ -29,6 +29,23 @@ function validDate(date) {
   const d = new Date(date + 'T00:00:00.000Z');
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0,10) === date;
 }
+function currentIndiaMinutes() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(new Date());
+  const p = Object.fromEntries(parts.map(x => [x.type, x.value]));
+  return Number(p.hour) * 60 + Number(p.minute);
+}
+function slotMinutes(label) {
+  const match = /^(\\d{1,2}):(\\d{2}) (AM|PM)$/.exec(label);
+  if (!match) return null;
+  let hour = Number(match[1]) % 12;
+  if (match[3] === 'PM') hour += 12;
+  return hour * 60 + Number(match[2]);
+}
 function normalizePhone(value) {
   const raw = String(value || '').trim();
   const digits = raw.replace(/\D/g, '');
@@ -43,6 +60,7 @@ function validate(body) {
   if (!validDate(date) || date < todayInIndia()) return 'Please select a valid future date.';
   if (new Date(date + 'T00:00:00.000Z').getUTCDay() === 1) return 'The salon is closed on Mondays.';
   if (!TIMES.includes(time)) return 'Please select a valid appointment time.';
+  if (date === todayInIndia() && slotMinutes(time) <= currentIndiaMinutes()) return 'Please choose a future appointment time.';
   if (!user || typeof user.name !== 'string' || !user.name.trim() || user.name.trim().length > 80) return 'Please enter your name.';
   if (user.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(user.email).trim())) return 'Please enter a valid email address.';
   if (!normalizePhone(user.phone)) return 'Please enter a valid mobile number.';
@@ -61,7 +79,8 @@ app.get('/api/availability', async (req, res) => {
     const counts = new Map(rows.map(row => [row.time, row.bookedCount]));
     res.json({ date, capacityPerSlot:SLOT_CAPACITY, slots:TIMES.map(time => {
       const bookedCount = counts.get(time) || 0;
-      return { time, bookedCount, remaining:Math.max(0, SLOT_CAPACITY-bookedCount) };
+      const isPast = date === todayInIndia() && slotMinutes(time) <= currentIndiaMinutes();
+      return { time, bookedCount, remaining:isPast ? 0 : Math.max(0, SLOT_CAPACITY-bookedCount) };
     })});
   } catch (error) {
     console.error('Availability error:', error);
