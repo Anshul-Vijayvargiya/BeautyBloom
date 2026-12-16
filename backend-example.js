@@ -13,7 +13,7 @@ const VALID_SERVICE_IDS = new Set(["h1","h2","h3","h4","h5","h6","h7","h8","h9",
 const TIMES = ['10:00 AM','10:30 AM','11:00 AM','11:30 AM','1:00 PM','1:30 PM','2:00 PM','2:30 PM','3:00 PM','4:00 PM','5:00 PM'];
 const origins = (process.env.CORS_ORIGIN || 'http://localhost:5500,http://127.0.0.1:5500,http://localhost:8080,http://127.0.0.1:8080').split(',').map(v => v.trim()).filter(Boolean);
 
-app.use(cors({ origin(origin, callback) {
+app.use(cors({ credentials:true, origin(origin, callback) {
   if (!origin || origins.includes(origin)) return callback(null, true);
   return callback(new Error('Origin is not allowed by CORS'));
 }}));
@@ -138,6 +138,149 @@ app.post('/api/bookings', async (req, res) => {
     }
     console.error('Booking save failed:', error);
     return res.status(500).json({ error:'Unable to save your booking. Please try again.' });
+  }
+});
+
+
+// Admin authentication uses a signed, HttpOnly cookie. Set all ADMIN_* values in .env.
+const ADMIN_COOKIE = 'beautybloom_admin';
+const ADMIN_SESSION_HOURS = 8;
+const loginAttempts = new Map();
+
+function safeEqualText(a, b) {
+  const left = crypto.createHash('sha256').update(String(a)).digest();
+  const right = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(left, right);
+}
+function signAdminSession(username) {
+  const payload = Buffer.from(JSON.stringify({
+    sub: username,
+    exp: Date.now() + ADMIN_SESSION_HOURS * 60 * 60 * 1000
+  })).toString('base64url');
+  const signature = crypto.createHmac('sha256', process.env.ADMIN_SESSION_SECRET).update(payload).digest('base64url');
+  return payload + '.' + signature;
+}
+function verifyAdminSession(token) {
+  if (!token || !process.env.ADMIN_SESSION_SECRET) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const expected = crypto.createHmac('sha256', process.env.ADMIN_SESSION_SECRET).update(parts[0]).digest();
+  let actual;
+  try { actual = Buffer.from(parts[1], 'base64url'); } catch { return null; }
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    if (!payload.sub || payload.sub !== process.env.ADMIN_USERNAME || payload.exp < Date.now()) return null;
+    return payload;
+  } catch { return null; }
+}
+function adminAuth(req, res, next) {
+  const cookie = (req.headers.cookie || '').split(';').map(v => v.trim()).find(v => v.startsWith(ADMIN_COOKIE + '='));
+  const token = cookie ? decodeURIComponent(cookie.slice(ADMIN_COOKIE.length + 1)) : '';
+  if (!verifyAdminSession(token)) return res.status(401).json({ error:'Admin login required.' });
+  next();
+}
+
+app.post('/api/admin/login', (req, res) => {
+  const username = String(req.body?.username || '');
+  const password = String(req.body?.password || '');
+  const key = req.ip || req.socket.remoteAddress || 'unknown';
+  const attempt = loginAttempts.get(key) || { count:0, blockedUntil:0 };
+  if (attempt.blockedUntil > Date.now()) return res.status(429).json({ error:'Too many login attempts. Try again later.' });
+  if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD || !process.env.ADMIN_SESSION_SECRET) {
+    return res.status(503).json({ error:'Admin credentials are not configured on the server.' });
+  }
+  const valid = safeEqualText(username, process.env.ADMIN_USERNAME) && safeEqualText(password, process.env.ADMIN_PASSWORD);
+  if (!valid) {
+    attempt.count += 1;
+    if (attempt.count >= 5) { attempt.count = 0; attempt.blockedUntil = Date.now() + 15 * 60 * 1000; }
+    loginAttempts.set(key, attempt);
+    return res.status(401).json({ error:'Invalid username or password.' });
+  }
+  loginAttempts.delete(key);
+  const token = signAdminSession(process.env.ADMIN_USERNAME);
+  res.cookie(ADMIN_COOKIE, token, {
+    httpOnly:true,
+    secure:process.env.NODE_ENV === 'production',
+    sameSite:'strict',
+    path:'/',
+    maxAge:ADMIN_SESSION_HOURS * 60 * 60 * 1000
+  });
+  return res.json({ success:true, username:process.env.ADMIN_USERNAME });
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  res.clearCookie(ADMIN_COOKIE, {
+    httpOnly:true,
+    secure:process.env.NODE_ENV === 'production',
+    sameSite:'strict',
+    path:'/'
+  });
+  res.json({ success:true });
+});
+
+app.get('/api/admin/session', adminAuth, (req, res) => {
+  res.json({ authenticated:true, username:process.env.ADMIN_USERNAME });
+});
+
+app.get('/api/admin/stats', adminAuth, async (req, res) => {
+  try {
+    const today = todayInIndia();
+    const [total, todayCount, upcoming, cancelled] = await Promise.all([
+      Booking.countDocuments({ status:'confirmed' }),
+      Booking.countDocuments({ date:today, status:'confirmed' }),
+      Booking.countDocuments({ date:{ $gt:today }, status:'confirmed' }),
+      Booking.countDocuments({ status:'cancelled' })
+    ]);
+    res.json({ total, today:todayCount, upcoming, cancelled });
+  } catch (error) {
+    console.error('Admin stats error:', error);
+    res.status(500).json({ error:'Unable to load dashboard statistics.' });
+  }
+});
+
+app.get('/api/admin/bookings', adminAuth, async (req, res) => {
+  try {
+    const filter = {};
+    if (typeof req.query.date === 'string' && validDate(req.query.date)) filter.date = req.query.date;
+    if (['confirmed','cancelled'].includes(req.query.status)) filter.status = req.query.status;
+    const bookings = await Booking.find(filter).sort({ date:1, time:1, createdAt:-1 }).limit(250).lean();
+    res.json({ bookings });
+  } catch (error) {
+    console.error('Admin bookings error:', error);
+    res.status(500).json({ error:'Unable to load bookings.' });
+  }
+});
+
+app.patch('/api/admin/bookings/:bookingId/cancel', adminAuth, async (req, res) => {
+  const session = await mongoose.startSession();
+  try {
+    let updated;
+    await session.withTransaction(async () => {
+      updated = await Booking.findOneAndUpdate(
+        { bookingId:req.params.bookingId, status:'confirmed' },
+        { $set:{ status:'cancelled' } },
+        { new:true, session }
+      );
+      if (!updated) {
+        const exists = await Booking.exists({ bookingId:req.params.bookingId }).session(session);
+        const error = new Error(exists ? 'This booking is already cancelled.' : 'Booking not found.');
+        error.statusCode = exists ? 409 : 404;
+        throw error;
+      }
+      const slot = await SlotCapacity.findOneAndUpdate(
+        { date:updated.date, time:updated.time, bookedCount:{ $gt:0 } },
+        { $inc:{ bookedCount:-1 } },
+        { new:true, session }
+      );
+      if (!slot) throw new Error('Slot capacity record is missing; cancellation was rolled back.');
+    });
+    res.json({ success:true, bookingId:updated.bookingId, status:updated.status });
+  } catch (error) {
+    console.error('Admin cancellation error:', error);
+    res.status(error.statusCode || 500).json({ error:error.statusCode ? error.message : 'Unable to cancel booking.' });
+  } finally {
+    await session.endSession();
   }
 });
 
