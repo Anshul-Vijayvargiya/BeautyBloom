@@ -101,20 +101,70 @@ async function sendBookingNotifications(booking) {
   const service = SERVICE_DETAILS[booking.serviceId] || {name:booking.serviceId,price:null};
   const customer = booking.user;
   const safe = {
-    name:escapeHtml(customer.name), email:escapeHtml(customer.email), phone:escapeHtml(customer.phone),
-    bookingId:escapeHtml(booking.bookingId), service:escapeHtml(service.name),
-    date:escapeHtml(booking.date), time:escapeHtml(booking.time),
-    price:service.price == null ? 'To be confirmed' : '₹'+service.price,
+    name:escapeHtml(customer.name),
+    email:escapeHtml(customer.email || 'Not provided'),
+    phone:escapeHtml(customer.phone),
+    bookingId:escapeHtml(booking.bookingId),
+    service:escapeHtml(service.name),
+    date:escapeHtml(booking.date.split('-').reverse().join('/')),
+    time:escapeHtml(booking.time),
+    price:escapeHtml(service.price == null ? 'To be confirmed' : '₹' + service.price),
     notes:escapeHtml(customer.notes || 'None')
   };
-  const row = (label,value) => '<tr><td style="padding:9px 12px;color:#756b70">'+label+'</td><td style="padding:9px 12px;font-weight:600">'+value+'</td></tr>';
-  const emailLayout = (heading, intro) => '<div style="font-family:Arial,sans-serif;color:#302a2c;max-width:600px;margin:auto;padding:24px;background:#fbf7f2"><h2 style="color:#4a2536">'+heading+'</h2><p>'+intro+'</p><table style="width:100%;border-collapse:collapse;background:#fff;border-radius:10px">'+row('Booking reference',safe.bookingId)+row('Customer',safe.name)+row('Service',safe.service)+row('Appointment date',safe.date)+row('Appointment time',safe.time)+row('Price',safe.price)+row('Mobile',safe.phone)+row('Email',safe.email || 'Not provided')+row('Special requests',safe.notes)+'</table><p style="margin-top:22px;color:#756b70">Payment is collected at the salon. Please contact the salon if you need to change your appointment.</p></div>';
-  const customerStatus = customer.email
-    ? await sendEmail({to:customer.email,subject:'Your BeautyBloom appointment is confirmed · '+booking.bookingId,html:emailLayout('Your appointment is confirmed!','Hi '+safe.name+', your BeautyBloom appointment has been booked successfully.')})
-    : 'not_requested';
+
+  let customerStatus = 'not_requested';
+  if (customer.email) {
+    try {
+      const template = require('fs').readFileSync(require('path').join(__dirname, 'email-templates.html'), 'utf8');
+      const websiteUrl = escapeHtml(process.env.SALON_WEBSITE_URL || 'http://localhost:5500');
+      const replacements = {
+        '{{user.name}}':safe.name,
+        '{{service.name}}':safe.service,
+        '{{date}}':safe.date,
+        '{{time}}':safe.time,
+        '{{booking.id}}':safe.bookingId,
+        '{{price}}':safe.price,
+        '{{salon_url}}':websiteUrl
+      };
+      const customerHtml = Object.entries(replacements).reduce(
+        (html, [token, value]) => html.split(token).join(value), template
+      );
+      customerStatus = await sendEmail({
+        to:customer.email,
+        subject:'Your BeautyBloom appointment is confirmed · ' + booking.bookingId,
+        html:customerHtml
+      });
+    } catch (error) {
+      console.error('Could not render customer confirmation email:', error.message);
+      customerStatus = 'failed';
+    }
+  }
+
+  const adminHtml = '<div style="font-family:Arial,sans-serif;color:#302a2c;max-width:600px;margin:24px auto;padding:28px;background:#fbf7f2;border-radius:12px">' +
+    '<div style="background:#4a2536;color:#fff;padding:22px;text-align:center;border-radius:8px"><h1 style="margin:0;font-weight:500">BeautyBloom</h1></div>' +
+    '<h2 style="color:#4a2536;margin-top:28px">New appointment received</h2>' +
+    '<p>A customer has successfully booked an appointment.</p>' +
+    '<table style="width:100%;border-collapse:collapse;background:#fff;border-radius:8px">' +
+    '<tr><td style="padding:10px">Booking reference</td><td style="padding:10px;font-weight:bold">' + safe.bookingId + '</td></tr>' +
+    '<tr><td style="padding:10px">Customer</td><td style="padding:10px;font-weight:bold">' + safe.name + '</td></tr>' +
+    '<tr><td style="padding:10px">Mobile</td><td style="padding:10px;font-weight:bold">' + safe.phone + '</td></tr>' +
+    '<tr><td style="padding:10px">Email</td><td style="padding:10px;font-weight:bold">' + safe.email + '</td></tr>' +
+    '<tr><td style="padding:10px">Service</td><td style="padding:10px;font-weight:bold">' + safe.service + '</td></tr>' +
+    '<tr><td style="padding:10px">Date</td><td style="padding:10px;font-weight:bold">' + safe.date + '</td></tr>' +
+    '<tr><td style="padding:10px">Time</td><td style="padding:10px;font-weight:bold">' + safe.time + '</td></tr>' +
+    '<tr><td style="padding:10px">Price</td><td style="padding:10px;font-weight:bold">' + safe.price + '</td></tr>' +
+    '<tr><td style="padding:10px">WhatsApp updates</td><td style="padding:10px;font-weight:bold">' + (booking.whatsappOptIn ? 'Opted in' : 'Not opted in') + '</td></tr>' +
+    '<tr><td style="padding:10px">Special requests</td><td style="padding:10px;font-weight:bold">' + safe.notes + '</td></tr>' +
+    '</table><p style="color:#756b70;margin-top:22px">This is an automatic notification from BeautyBloom.</p></div>';
+
   const adminStatus = process.env.ADMIN_NOTIFICATION_EMAIL
-    ? await sendEmail({to:process.env.ADMIN_NOTIFICATION_EMAIL,subject:'New BeautyBloom booking · '+booking.bookingId,html:emailLayout('New appointment received','A new salon appointment has been confirmed.')})
+    ? await sendEmail({
+        to:process.env.ADMIN_NOTIFICATION_EMAIL,
+        subject:'New BeautyBloom booking · ' + booking.bookingId,
+        html:adminHtml
+      })
     : 'not_configured';
+
   return {customerEmail:customerStatus,adminEmail:adminStatus};
 }
 
