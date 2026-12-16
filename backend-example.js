@@ -9,6 +9,7 @@ const SlotCapacity = require('./models/SlotCapacity');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const SLOT_CAPACITY = Math.max(1, Number.parseInt(process.env.SLOT_CAPACITY, 10) || 3);
+const VALID_SERVICE_IDS = new Set(["h1","h2","h3","h4","h5","h6","h7","h8","h9","s1","s2","s3","s4","s5","s6","s7","n1","n2","n3","n4","n5","n6","n7","m1","m2","m3","m4","m5","m6","sp1","sp2","sp3","sp4","sp5","sp6","w1","w2","w3","w4","w5","w6","w7","w8"]);
 const TIMES = ['10:00 AM','10:30 AM','11:00 AM','11:30 AM','1:00 PM','1:30 PM','2:00 PM','2:30 PM','3:00 PM','4:00 PM','5:00 PM'];
 const origins = (process.env.CORS_ORIGIN || 'http://localhost:5500,http://127.0.0.1:5500').split(',').map(v => v.trim()).filter(Boolean);
 
@@ -38,7 +39,7 @@ function normalizePhone(value) {
 }
 function validate(body) {
   const { serviceId, date, time, user } = body || {};
-  if (typeof serviceId !== 'string' || !serviceId.trim() || serviceId.length > 40) return 'Please select a valid service.';
+  if (typeof serviceId !== 'string' || !VALID_SERVICE_IDS.has(serviceId)) return 'Please select a valid service.';
   if (!validDate(date) || date < todayInIndia()) return 'Please select a valid future date.';
   if (new Date(date + 'T00:00:00.000Z').getUTCDay() === 1) return 'The salon is closed on Mondays.';
   if (!TIMES.includes(time)) return 'Please select a valid appointment time.';
