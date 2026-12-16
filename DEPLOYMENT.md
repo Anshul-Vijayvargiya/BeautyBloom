@@ -44,3 +44,18 @@ Set `CORS_ORIGIN` to the exact deployed frontend origin(s).
 - WhatsApp consent is stored, but WhatsApp Cloud API delivery is not integrated yet.
 - The admin page still contains demo data. There is no public admin bookings endpoint; add authentication before building the live admin dashboard.
 - Before launch, verify actual services and schedule, add cancellation/rescheduling capacity release, and test concurrent booking requests.
+
+
+## Booking email notifications
+
+Booking confirmation and admin notification emails use the Resend API (no extra npm package required; Node.js 18+ provides `fetch`).
+
+Configure these backend environment variables in local `.env` and your hosting provider:
+
+- `RESEND_API_KEY`: API key from your Resend account.
+- `EMAIL_FROM`: sender identity on a domain verified in Resend, for example `BeautyBloom <bookings@yourdomain.com>`.
+- `ADMIN_NOTIFICATION_EMAIL`: salon owner's inbox for new-booking alerts.
+
+The customer receives a confirmation email when they provide an email address. The salon owner receives a separate new-booking alert. Email delivery is best-effort: a provider outage does not undo a confirmed MongoDB booking. The booking API returns `emailDelivery` statuses for diagnostics.
+
+For initial testing, Resend's onboarding sender is restricted to the account's verified recipient. For real customer delivery, verify a domain you control in Resend and use its sender address. Never expose the Resend API key in frontend JavaScript or commit it to Git.
