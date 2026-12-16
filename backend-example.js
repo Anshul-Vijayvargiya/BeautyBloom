@@ -40,7 +40,7 @@ function currentIndiaMinutes() {
   return Number(p.hour) * 60 + Number(p.minute);
 }
 function slotMinutes(label) {
-  const match = /^(\\d{1,2}):(\\d{2}) (AM|PM)$/.exec(label);
+  const match = /^(\d{1,2}):(\d{2}) (AM|PM)$/.exec(label);
   if (!match) return null;
   let hour = Number(match[1]) % 12;
   if (match[3] === 'PM') hour += 12;
