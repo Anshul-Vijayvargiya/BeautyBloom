@@ -8,7 +8,8 @@ const bookingState = {
   user: { name: '', email: '', phone: '', notes: '' },
   paymentMethod: 'in-store',
   whatsappOptIn: false,
-  lastBookingId: null
+  lastBookingId: null,
+  emailDelivery: null
 };
 
 const API_BASE_URL = window.BEAUTYBLOOM_API_URL || 'http://localhost:3000';
@@ -382,6 +383,7 @@ async function handleConfirm() {
       throw new Error(result.error || 'Booking could not be saved.');
     }
     bookingState.lastBookingId = result.bookingId;
+    bookingState.emailDelivery = result.emailDelivery || null;
     goToStep(6);
   } catch (error) {
     console.error('Booking submission failed:', error);
@@ -400,6 +402,16 @@ function renderStep6() {
   // Use the reference generated during handleConfirm
   const ref = bookingState.lastBookingId || 'Pending';
   refEl.textContent = ref;
+  const emailMessage = document.getElementById('confirm-email-message');
+  if (emailMessage) {
+    const customerEmail = bookingState.user.email.trim();
+    const status = bookingState.emailDelivery && bookingState.emailDelivery.customerEmail;
+    emailMessage.textContent = !customerEmail
+      ? 'Your booking is confirmed. No email address was provided, so no customer email was sent.'
+      : status === 'sent'
+        ? 'Confirmation email sent to ' + customerEmail + '.'
+        : 'Your booking is confirmed, but the confirmation email could not be sent. Please save your booking reference.';
+  }
 
   detailsEl.innerHTML = `
     <div class="summary-item">
