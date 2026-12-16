@@ -89,8 +89,18 @@ app.post('/api/bookings', async (req, res) => {
         await SlotCapacity.create({ date, time, bookedCount:1 });
         reserved = true;
       } catch (error) {
-        if (error.code === 11000) return res.status(409).json({ error:'This time slot is full. Please choose another time.' });
-        throw error;
+        if (error.code === 11000) {
+          // Another request created this slot counter first; retry the atomic increment.
+          const retry = await SlotCapacity.findOneAndUpdate(
+            { date, time, bookedCount: { $lt:SLOT_CAPACITY } },
+            { $inc: { bookedCount:1 } },
+            { new:true }
+          );
+          if (!retry) return res.status(409).json({ error:'This time slot is full. Please choose another time.' });
+          reserved = true;
+        } else {
+          throw error;
+        }
       }
     }
 
