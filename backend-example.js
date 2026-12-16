@@ -148,7 +148,8 @@ async function start() {
   }
   try {
     await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS:10000 });
-    console.log('Connected to MongoDB.');
+    await Promise.all([Booking.init(), SlotCapacity.init()]);
+    console.log('Connected to MongoDB and verified indexes.');
     app.listen(PORT, () => console.log(`BeautyBloom API running on port ${PORT}`));
   } catch (error) {
     console.error('MongoDB connection failed:', error.message);
