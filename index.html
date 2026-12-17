@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bloom & Blush | Premium Salon & Spa</title>
-  <meta name="description" content="Experience unparalleled beauty and relaxation at Bloom & Blush, your premier destination for hair, makeup, nails, and spa services.">
+  <title>BeautyBloom | Premium Salon & Spa</title>
+  <meta name="description" content="Experience unparalleled beauty and relaxation at BeautyBloom, your destination for hair, makeup, nails, and spa services.">
   
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/booking.css">
@@ -14,7 +14,7 @@
   <!-- Navigation -->
   <nav class="navbar">
     <div class="container">
-      <a href="#" class="logo">Bloom & Blush</a>
+      <a href="#" class="logo">BeautyBloom</a>
       <ul class="nav-links">
         <li><a href="#services">Services</a></li>
         <li><a href="#gallery">Gallery</a></li>
@@ -123,7 +123,7 @@
           <img src="images/ppss.webp" alt="Salon Interior">
         </div>
         <div class="about-text">
-          <h2>The Bloom & Blush Experience</h2>
+          <h2>The BeautyBloom Experience</h2>
           <p>Founded in 2020, our mission has always been to provide a luxurious escape from the everyday. We believe that beauty is personal, which is why every service begins with a thorough consultation.</p>
           <p>Our space is designed to be your sanctuary—a place where you can unwind, indulge, and leave feeling completely renewed.</p>
         </div>
@@ -197,7 +197,7 @@
     <div class="container">
       <div class="footer-top">
         <div class="footer-brand">
-          <span class="logo">Bloom & Blush</span>
+          <span class="logo">BeautyBloom</span>
           <p>Where every detail is curated for your ultimate beauty experience.</p>
         </div>
         <div class="footer-links">
@@ -227,7 +227,7 @@
         </div>
       </div>
       <div class="footer-bottom">
-        <p>&copy; 2026 Bloom & Blush Salon. All rights reserved.</p>
+        <p>&copy; 2026 BeautyBloom Salon. All rights reserved.</p>
       </div>
     </div>
   </footer>
@@ -287,53 +287,31 @@
           <div class="step-container" id="step4">
             <h3 style="margin-bottom: 24px;">Your Details</h3>
             <div class="form-group">
-              <label>Full Name *</label>
-              <input type="text" id="b-name" class="form-control" placeholder="Jane Doe">
+              <label for="b-name">Full Name *</label>
+              <input type="text" id="b-name" class="form-control" placeholder="Your full name" maxlength="80" required>
             </div>
             <div class="form-group">
-              <label>Email Address *</label>
-              <input type="email" id="b-email" class="form-control" placeholder="jane@example.com">
+              <label for="b-email">Email Address (Optional)</label>
+              <input type="email" id="b-email" class="form-control" placeholder="you@example.com">
             </div>
             <div class="form-group">
-              <label>Phone Number *</label>
-              <input type="tel" id="b-phone" class="form-control" placeholder="(555) 123-4567">
+              <label for="b-phone">Mobile Number *</label>
+              <input type="tel" id="b-phone" class="form-control" placeholder="9876543210" maxlength="16" required>
             </div>
             <div class="form-group">
-              <label>Special Requests / Notes</label>
-              <textarea id="b-notes" class="form-control" style="min-height: 80px;" placeholder="Any allergies, preferences, etc."></textarea>
+              <label for="b-notes">Special Requests / Notes</label>
+              <textarea id="b-notes" class="form-control" maxlength="500" style="min-height: 80px;" placeholder="Any preferences or requests?"></textarea>
             </div>
+            <label style="display:flex; gap:10px; align-items:flex-start; margin-top:12px; font-size:0.9rem;">
+              <input type="checkbox" id="b-whatsapp-opt-in" style="margin-top:4px;">
+              <span>I agree to receive appointment updates on WhatsApp. (Optional)</span>
+            </label>
           </div>
 
           <!-- Step 5: Payment -->
           <div class="step-container" id="step5">
-            <h3 style="margin-bottom: 24px;">Payment Method</h3>
-            <div class="payment-options">
-              <div class="pay-option selected" id="opt-card">
-                <h4>Credit Card</h4>
-                <p style="font-size: 0.85rem; color: var(--c-charcoal-light)">Pay securely now</p>
-              </div>
-              <div class="pay-option" id="opt-store">
-                <h4>Pay In-Store</h4>
-                <p style="font-size: 0.85rem; color: var(--c-charcoal-light)">Pay after service</p>
-              </div>
-            </div>
-
-            <div class="mock-card-form active" id="mock-card-form">
-              <div class="form-group">
-                <label>Card Number</label>
-                <input type="text" id="cc-num" class="form-control" placeholder="0000 0000 0000 0000">
-              </div>
-              <div class="card-grid">
-                <div class="form-group">
-                  <label>Expiry (MM/YY)</label>
-                  <input type="text" class="form-control" placeholder="MM/YY">
-                </div>
-                <div class="form-group">
-                  <label>CVC</label>
-                  <input type="text" id="cc-cvc" class="form-control" placeholder="123">
-                </div>
-              </div>
-            </div>
+            <h3 style="margin-bottom: 24px;">Payment at Salon</h3>
+            <p style="color: var(--c-charcoal-light);">No online payment is collected on this website. Please pay at the salon after your appointment.</p>
           </div>
 
           <!-- Step 6: Confirmation -->
@@ -341,7 +319,7 @@
             <div class="confirmation-container">
               <div class="success-icon">✓</div>
               <h3>Booking Confirmed!</h3>
-              <p style="color: var(--c-charcoal-light); margin-top: 8px;">We've sent a confirmation email with details.</p>
+              <p style="color: var(--c-charcoal-light); margin-top: 8px;"><span id="confirm-email-message">Your booking is confirmed.</span></p>
               
               <div class="confirmation-details" id="confirm-details">
                 <!-- Injected via JS -->
@@ -377,6 +355,7 @@
     </div>
   </div>
 
+  <script src="js/config.js"></script>
   <script src="js/data.js"></script>
   <script src="js/main.js"></script>
   <script src="js/booking.js"></script>

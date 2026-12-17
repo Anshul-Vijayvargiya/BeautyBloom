@@ -1,59 +1,61 @@
-# Deployment Guide
+# BeautyBloom Deployment Guide
 
-This document outlines how to take the Bloom & Blush front-end and deploy it to production, alongside recommendations for backend hosting.
+## Backend environment
 
-## 1. Deploying the Static Front-End
+Create a local `.env` file using `.env.example` as a template. Do not commit `.env`.
 
-Since the frontend is built using standard HTML, CSS, and Vanilla JavaScript, it can be hosted on any static file hosting service.
+- `MONGODB_URI`: MongoDB Atlas connection string.
+- `PORT`: API port (defaults to 3000).
+- `CORS_ORIGIN`: comma-separated exact frontend origins.
+- `SLOT_CAPACITY`: maximum bookings per available time label (defaults to 3).
 
-### Option A: Netlify / Vercel (Recommended)
-These platforms provide free tier static hosting with built-in CDN, SSL, and continuous deployment from GitHub.
+Create a MongoDB Atlas database user and restrict network access to the backend host's IP addresses. Keep credentials private.
 
-**Steps:**
-1. Push this repository to GitHub/GitLab/Bitbucket.
-2. Log into Netlify or Vercel.
-3. Select "Add New Site" and choose your repository.
-4. Leave the build command empty (or `npm run build` if you later add bundlers).
-5. Set the publish directory to the root `/` (or `/dist` if bundling).
-6. Click Deploy.
+Install and start the API:
 
-### Option B: AWS S3 + CloudFront
-For higher traffic or enterprise scale:
-1. Create an S3 Bucket and enable Static Website Hosting.
-2. Upload the `index.html`, `css/`, and `js/` folders to the bucket.
-3. Setup CloudFront pointing to the S3 Bucket for global caching and HTTPS.
-
-## 2. Deploying the Backend
-
-If you choose to implement the Node.js API (referenced in `backend-example.js`), you will need a server environment.
-
-### Option A: Render / Heroku
-Great for simple Node.js APIs.
-1. Create a new Web Service.
-2. Connect the repository.
-3. Set the start command to `node backend-example.js`.
-4. Add environment variables (from `.env.example`).
-
-### Option B: Serverless (AWS Lambda / Vercel Functions)
-If using Next.js or Vercel, you can convert `backend-example.js` endpoints into Serverless Functions.
-
-## 3. Connecting Frontend to Backend in Production
-
-Currently, `js/booking.js` uses `setTimeout` to simulate an API request.
-Before going live:
-1. Deploy the backend API and get the production URL (e.g., `https://api.bloomandblush.com`).
-2. In `js/booking.js`, replace the simulation with:
-```javascript
-const response = await fetch('https://api.bloomandblush.com/api/bookings', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(bookingState)
-});
-if (response.ok) {
-   goToStep(6);
-}
+```bash
+npm install
+npm run dev
 ```
-3. Ensure CORS is correctly configured on your backend to accept requests from your frontend domain.
 
-## 4. Email Configuration
-Make sure your SMTP or API credentials for SendGrid/Mailgun are added to the backend environment variables in production. Test the email flow thoroughly using the `email-templates.html` layout.
+The API starts after MongoDB connects. Check `GET /api/health`.
+
+## Frontend
+
+The frontend remains static HTML/CSS/JavaScript. Set the deployed API origin in `js/config.js`:
+
+```js
+window.BEAUTYBLOOM_API_URL = 'https://your-api-service.example';
+```
+
+Set `CORS_ORIGIN` to the exact deployed frontend origin(s).
+
+## API routes
+
+- `GET /api/health`: API and database status.
+- `GET /api/availability?date=YYYY-MM-DD`: live slot capacity.
+- `POST /api/bookings`: validate and save an appointment.
+
+## Current scope and production checklist
+
+- The default capacity is 3 bookings per time label. Configure `SLOT_CAPACITY` to match the salon. Staff-specific and service-duration-aware scheduling still needs a follow-up design.
+- Booking and slot counters persist in MongoDB. Slot capacity uses atomic counter updates; MongoDB transactions are not required by this implementation.
+- Online card payments are not enabled; payment is collected at the salon.
+- WhatsApp consent is stored, but WhatsApp Cloud API delivery is not integrated yet.
+- The admin page still contains demo data. There is no public admin bookings endpoint; add authentication before building the live admin dashboard.
+- Before launch, verify actual services and schedule, add cancellation/rescheduling capacity release, and test concurrent booking requests.
+
+
+## Booking email notifications
+
+Booking confirmation and admin notification emails use the Resend API (no extra npm package required; Node.js 18+ provides `fetch`).
+
+Configure these backend environment variables in local `.env` and your hosting provider:
+
+- `RESEND_API_KEY`: API key from your Resend account.
+- `EMAIL_FROM`: sender identity on a domain verified in Resend, for example `BeautyBloom <bookings@yourdomain.com>`.
+- `ADMIN_NOTIFICATION_EMAIL`: salon owner's inbox for new-booking alerts.
+
+The customer receives a confirmation email when they provide an email address. The salon owner receives a separate new-booking alert. Email delivery is best-effort: a provider outage does not undo a confirmed MongoDB booking. The booking API returns `emailDelivery` statuses for diagnostics.
+
+For initial testing, Resend's onboarding sender is restricted to the account's verified recipient. For real customer delivery, verify a domain you control in Resend and use its sender address. Never expose the Resend API key in frontend JavaScript or commit it to Git.

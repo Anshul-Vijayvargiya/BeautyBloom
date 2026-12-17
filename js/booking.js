@@ -6,8 +6,13 @@ const bookingState = {
   date: null,
   time: null,
   user: { name: '', email: '', phone: '', notes: '' },
-  paymentMethod: 'card' // card or in-store
+  paymentMethod: 'in-store',
+  whatsappOptIn: false,
+  lastBookingId: null,
+  emailDelivery: null
 };
+
+const API_BASE_URL = window.BEAUTYBLOOM_API_URL || 'http://localhost:3000';
 
 const DATES_TO_SHOW = 60; // Show up to 60 days ahead
 
@@ -46,11 +51,16 @@ function resetBookingState() {
   bookingState.date = null;
   bookingState.time = null;
   bookingState.user = { name: '', email: '', phone: '', notes: '' };
+  bookingState.whatsappOptIn = false;
+  bookingState.lastBookingId = null;
   // Reset UI forms
   document.getElementById('b-name').value = '';
   document.getElementById('b-email').value = '';
   document.getElementById('b-phone').value = '';
   document.getElementById('b-notes').value = '';
+  const consent = document.getElementById('b-whatsapp-opt-in');
+  if (consent) consent.checked = false;
+  document.getElementById('btnConfirmBooking').textContent = 'Confirm Booking';
 }
 
 function goToStep(step) {
@@ -113,20 +123,16 @@ function validateCurrentStep() {
     case 1: isValid = !!bookingState.serviceId; break;
     case 2: isValid = !!bookingState.date; break;
     case 3: isValid = !!bookingState.time; break;
-    case 4: 
+    case 4: {
       const name = document.getElementById('b-name').value.trim();
       const email = document.getElementById('b-email').value.trim();
-      const phone = document.getElementById('b-phone').value.trim();
-      isValid = name !== '' && email !== '' && phone !== '';
+      const phone = document.getElementById('b-phone').value.replace(/\D/g, '');
+      const validEmail = email === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+      isValid = name !== '' && phone.length >= 10 && validEmail;
       break;
+    }
     case 5:
-      if (bookingState.paymentMethod === 'card') {
-        const cn = document.getElementById('cc-num').value;
-        const cv = document.getElementById('cc-cvc').value;
-        isValid = cn.length >= 15 && cv.length >= 3;
-      } else {
-        isValid = true;
-      }
+      isValid = true;
       break;
   }
 
@@ -241,7 +247,7 @@ function renderCalendar() {
   // Days
   for (let d = 1; d <= daysInMonth; d++) {
     const dateObj = new Date(targetDate.getFullYear(), targetDate.getMonth(), d);
-    const dateStr = dateObj.toISOString().split('T')[0];
+    const dateStr = [dateObj.getFullYear(), String(dateObj.getMonth() + 1).padStart(2, '0'), String(dateObj.getDate()).padStart(2, '0')].join('-');
     
     const el = document.createElement('div');
     el.className = 'cal-date';
@@ -285,90 +291,106 @@ function renderCalendar() {
 }
 
 /* --- STEP 3: TIME SLOTS --- */
-function renderStep3() {
+async function renderStep3() {
   const grid = document.getElementById('b-time-grid');
   grid.innerHTML = '';
-  
   if (!bookingState.date) return;
-
   const times = ['10:00 AM', '10:30 AM', '11:00 AM', '11:30 AM', '1:00 PM', '1:30 PM', '2:00 PM', '2:30 PM', '3:00 PM', '4:00 PM', '5:00 PM'];
-  
-  // Deterministic pseudo-random availability based on date string so it looks real
-  const seed = bookingState.date.split('-').reduce((a, b) => parseInt(a) + parseInt(b), 0);
-  
-  times.forEach((time, index) => {
-    const el = document.createElement('div');
-    el.className = 'time-slot';
-    el.textContent = time;
-
-    // Roughly 30% chance a slot is booked, determined by date+index
-    const isBooked = ((seed * (index + 1)) % 100) < 30;
-
-    if (isBooked) {
-      el.classList.add('booked');
-    } else {
-      if (bookingState.time === time) el.classList.add('selected');
-      el.onclick = () => {
-        bookingState.time = time;
-        renderStep3();
-        updateSidebarSummary();
-        validateCurrentStep();
-      };
-    }
-    grid.appendChild(el);
-  });
+  grid.textContent = 'Checking live availability...';
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/availability?date=${encodeURIComponent(bookingState.date)}`);
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Unable to load availability.');
+    grid.innerHTML = '';
+    times.forEach((time) => {
+      const availability = result.slots.find((slot) => slot.time === time);
+      const el = document.createElement('div');
+      el.className = 'time-slot';
+      el.textContent = time;
+      if (!availability || availability.remaining <= 0) {
+        el.classList.add('booked');
+        el.title = 'This slot is full';
+      } else {
+        el.title = `${availability.remaining} slot(s) remaining`;
+        if (bookingState.time === time) el.classList.add('selected');
+        el.onclick = () => {
+          bookingState.time = time;
+          renderStep3();
+          updateSidebarSummary();
+          validateCurrentStep();
+        };
+      }
+      grid.appendChild(el);
+    });
+  } catch (error) {
+    console.error('Availability error:', error);
+    grid.textContent = error.message || 'Unable to check availability.';
+  }
 }
 
 /* --- STEP 4: USER DETAILS --- */
 function renderStep4() {
-  const inputs = ['b-name', 'b-email', 'b-phone'];
-  inputs.forEach(id => {
-    const el = document.getElementById(id);
-    el.addEventListener('input', () => {
-      bookingState.user[id.replace('b-', '')] = el.value;
+  ['b-name', 'b-email', 'b-phone'].forEach((id) => {
+    const input = document.getElementById(id);
+    input.oninput = () => {
+      bookingState.user[id.replace('b-', '')] = input.value;
       validateCurrentStep();
-    });
+    };
   });
-  document.getElementById('b-notes').addEventListener('input', (e) => {
-    bookingState.user.notes = e.target.value;
-  });
+  document.getElementById('b-notes').oninput = (event) => {
+    bookingState.user.notes = event.target.value;
+  };
+  document.getElementById('b-whatsapp-opt-in').onchange = (event) => {
+    bookingState.whatsappOptIn = event.target.checked;
+  };
 }
 
 /* --- STEP 5: REVIEW & PAYMENT --- */
 function renderStep5() {
-  // Bind payment options
-  document.getElementById('opt-card').onclick = () => setPayment('card');
-  document.getElementById('opt-store').onclick = () => setPayment('in-store');
-  
-  // Bind card inputs to validation
-  document.getElementById('cc-num').addEventListener('input', validateCurrentStep);
-  document.getElementById('cc-cvc').addEventListener('input', validateCurrentStep);
-}
-
-function setPayment(method) {
-  bookingState.paymentMethod = method;
-  document.getElementById('opt-card').classList.remove('selected');
-  document.getElementById('opt-store').classList.remove('selected');
-  
-  if (method === 'card') {
-    document.getElementById('opt-card').classList.add('selected');
-    document.getElementById('mock-card-form').classList.add('active');
-  } else {
-    document.getElementById('opt-store').classList.add('selected');
-    document.getElementById('mock-card-form').classList.remove('active');
-  }
-  validateCurrentStep();
+  // Online card payments are not configured; payment is collected at the salon.
+  bookingState.paymentMethod = 'in-store';
 }
 
 async function handleConfirm() {
   const btn = document.getElementById('btnConfirmBooking');
-  btn.textContent = 'Processing...';
+  btn.textContent = 'Saving...';
   btn.disabled = true;
-
-  const lastBookingId = 'BB-' + Math.random().toString(36).slice(2, 8).toUpperCase();
-  bookingState.lastBookingId = lastBookingId; // Save it to display on step 6
-
-  goToStep(6);
+  const payload = {
+    serviceId: bookingState.serviceId,
+    date: bookingState.date,
+    time: bookingState.time,
+    user: {
+      name: document.getElementById('b-name').value.trim(),
+      email: document.getElementById('b-email').value.trim(),
+      phone: document.getElementById('b-phone').value.trim(),
+      notes: document.getElementById('b-notes').value.trim()
+    },
+    whatsappOptIn: document.getElementById('b-whatsapp-opt-in').checked
+  };
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/bookings`, {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload)
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      if (response.status === 409) {
+        bookingState.time = null;
+        updateSidebarSummary();
+        await renderStep3();
+      }
+      throw new Error(result.error || 'Booking could not be saved.');
+    }
+    bookingState.lastBookingId = result.bookingId;
+    bookingState.emailDelivery = result.emailDelivery || null;
+    goToStep(6);
+  } catch (error) {
+    console.error('Booking submission failed:', error);
+    alert(error.message || 'Unable to save booking. Please try again.');
+    btn.textContent = 'Confirm Booking';
+    validateCurrentStep();
+  }
 }
 
 /* --- STEP 6: CONFIRMATION --- */
@@ -378,8 +400,18 @@ function renderStep6() {
   const service = window.salonData.services.find(s => s.id === bookingState.serviceId);
 
   // Use the reference generated during handleConfirm
-  const ref = bookingState.lastBookingId || 'BB-' + Math.random().toString(36).substr(2, 6).toUpperCase();
+  const ref = bookingState.lastBookingId || 'Pending';
   refEl.textContent = ref;
+  const emailMessage = document.getElementById('confirm-email-message');
+  if (emailMessage) {
+    const customerEmail = bookingState.user.email.trim();
+    const status = bookingState.emailDelivery && bookingState.emailDelivery.customerEmail;
+    emailMessage.textContent = !customerEmail
+      ? 'Your booking is confirmed. No email address was provided, so no customer email was sent.'
+      : status === 'sent'
+        ? 'Confirmation email sent to ' + customerEmail + '.'
+        : 'Your booking is confirmed, but the confirmation email could not be sent. Please save your booking reference.';
+  }
 
   detailsEl.innerHTML = `
     <div class="summary-item">
